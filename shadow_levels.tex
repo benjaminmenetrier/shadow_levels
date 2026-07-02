@@ -87,21 +87,96 @@ Copyright \copyright 2024: Meteorologisk Institutt
 \tableofcontents
 
 \section{Motivation}
-For the convolution of 2D variables in correlation/localization implementations, orography can be very important (e.g. for snow over mountains). However, full 3D convolution is costly for two reasons: coefficients computation and normalization. It would be much more efficient to use existing horizontal convolution implementations (spectral, recursive filters, etc.) with an extra step to take orography into account.
+For the convolution of 2D variables in correlation/localization implementations, orography can be very important (e.g. for snow over mountains). However, an orography-aware convolution operator can be costly to build and slow to apply. The goal of this work is to use existing orography-agnostic horizontal convolution implementations that are computationally efficient (spectral, recursive filters, NICAS, etc.) surrounded by a specific operator to take the orography into account.
 
 \section{Theory}
 
 \subsection{General framework}
-The proposed solution is to surround a 3D horizontal convolution operator with shadow levels extension and reduction operators (mutually adjoint):
+On a horizontal grid of size $n$, we define an orography-agnostic horizontal convolution operator $\mathbf{C}^h \in \mathbb{R}^{n \times n}$. A block-diagonal operator $\mathbf{C}^\text{3D} \in \mathbb{R}^{Kn \times Kn}$ is built from $\mathbf{C}^h$, where $K$ is the number of shadow levels:
 \begin{align}
-\mathbf{C}_{2D} = \mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T}
+\mathbf{C}^\text{3D} = \left( \begin{array}{ccc}
+\mathbf{C}^h & & 0 \\
+ & \ddots &  \\
+0 & & \mathbf{C}^h \\
+\end{array} \right)
+\end{align}
+For $1 \le k \le K$, we also define a family of weight fields $\mathbf{w}_k \in \mathbb{R}^n$, which can be used to define diagonal weight matrices $\mathbf{W}_k \in \mathbb{R}^{n \times n}$, with $W_{k,ii} = w_{k,i}$. These matrices are gathered into a general weight matrix $\mathbf{W} \in \mathbb{R}^{n \times Kn}$:
+\begin{align}
+\mathbf{W} = \left( \begin{array}{ccc}
+\mathbf{W}_1 & \dots & \mathbf{W}_K
+\end{array} \right)
+\end{align}
+The orography-aware horizontal convolution operator $\mathbf{C}$ is built as:
+\begin{align}
+\mathbf{C} & = \mathbf{W} \mathbf{C}^\text{3D} \mathbf{W}^\text{T} \nonumber \\
+& = \sum_{k=1}^K \mathbf{W}_k \mathbf{C}^h \mathbf{W}^\text{T}_k
+\end{align}
+Thus, an element of $\mathbf{C}$ is given by:
+\begin{align}
+C_{ij} & = \sum_{k=1}^K w_{k,i} C^h_{ij} w_{k,j} \nonumber \\
+& = C^h_{ij} C^v_{ij} 
+\end{align}
+where $\mathbf{C}^v \in \mathbb{R}^{n \times n}$ is a vertical weighting matrix given by
+\begin{align}
+C^v_{ij} = \sum_{k=1}^K w_{k,i} w_{k,j}
+\end{align}
+If we write it with Schur (element-by-element) product:
+\begin{align}
+\mathbf{C} = \mathbf{C}^h \circ \mathbf{C}^v
+\end{align}
+The role of $\mathbf{C}^v$ is to take into account the altitude difference between points $i$ and $j$ and make $\mathbf{C}$ orography-aware. To ensure that $\mathbf{C}$ is normalized (i.e. $C_{ii} = 1$), and assuming that $\mathbf{C}^h$ is normalized (it should be!), we need to make sure that $\mathbf{C}^v$ is also normalized:
+\begin{align}
+C^v_{ii}w = \sum_{k=1}^K w_{k,i}^2 = 1
+\end{align}
+
+\subsection{Weights definition}
+The main difficulty of this method lies in the definition of the weight fields $\mathbf{w}_k$. We assume that the weight $w_{k,i}$ should only depend on the difference between:
+\begin{itemize}
+\item the height $h_k$ of the shadow level $k$, which we assume to be independent of the location,
+\item the orography $z_i$ at location $i$, where $\mathbf{z} \in \mathbb{R}^n$ is the orography field.
+\end{itemize}
+Thus: $w_{k,i} = \mathcal{N}_i \mathcal{W}\left(f_k-z_i\right)$ where:
+\begin{itemize}
+\item $\mathcal{W}$ is a real function that should be even: $\mathcal{W}(-x) = \mathcal{W}(x)$.
+\item $\mathcal{N}$ is a normalization factor:
+\begin{align}
+\mathcal{N} = \left[\sum_{k=1}^K \mathcal{W}\left(f_k-z_i\right)^2\right]^{-1}
+\end{align}
+\end{itemize}
+We introduce $\mathcal{V}$, the autoconvolution of $\mathcal{W}$ with itself:
+\begin{align}
+\mathcal{V}(x) = \int_{-\infty}^\infty W(y) W(x-y) \mathrm{d}y
+\end{align}
+with a simple variable change $x = z_j-z_i$ and $y = f_k-z_i$, we get
+\begin{align}
+\mathcal{V}(z_j-z_i) & = \int_{-\infty}^\infty W(f_k-z_i) W(z_j-f_k) \mathrm{d}f_k \nonumber \\
+ & = \frac{1}{\mathcal{N}_i \mathcal{N}_j} \int_{-\infty}^\infty w_{k,i} w_{k,j} \mathrm{d}f_k
+\end{align}
+Thus, the vertical weighting $C^v_{ij}$ is proportional to a discrete approximation of the autoconvolution of $\mathcal{W}$ with itself.\\
+$  $\\
+An obvious choice for $\mathcal{W}$ is a Gaussian function of length-scale $\mathcal{L}/2$, which makes $C^v_{ii}$ an approximation of a Gaussian kernel with a length-scale $\mathcal{L}$. To ensure that this approximation is accurate:
+\begin{itemize}
+\item There should be enough shadow levels.
+\item The shadow levels domain from $h_1$ and $h_K$ should be large enough.
+\end{itemize}
+
+\subsubsection{Weights illustration}
+
+Dessin avec les shadow level et les fonctions.
+
+
+\end{document}
+The proposed solution is to surround a horizontal convolution operator with shadow levels extension and reduction operators (mutually adjoint):
+\begin{align}
+\mathbf{C} = \mathbf{F} \mathbf{C}_{h} \mathbf{F}^\text{T}
 \end{align}
 where:
 \begin{itemize}
-\item $\mathbf{C}_{3D}$ is a 3D horizontal convolution operator,
+\item $\mathbf{C}_h$ is a block-diagonal operator, where each diagonal block is a horizontal convolution $\overbar{\mathbf{C}}_h$, and the number of blocks is equal to the number of shadow levels:
+
 \item $\mathbf{F}$ is the shadow levels reduction operator,
 \item $\mathbf{F}^\text{T}$ is the shadow levels extension operator,
-\item $\mathbf{C}_{2D}$ is the resulting 2D horizontal convolution operator.
+\item $\mathbf{C}$ is the resulting horizontal convolution operator.
 \end{itemize}
 
 \subsection{Shadow levels operators}
@@ -201,7 +276,7 @@ To clearly understand how the shadow levels work, we apply the convolution matri
 \end{array} \right.
 \end{align}
 
-In the first Dirac test, the impulse is located at a low altitude within the fjord, as shown in Figure \ref{fig:bottom_1-dirac_input}. Then, the extension operator $\mathbf{F}^\text{T}$ is applied on $\boldsymbol{\delta}^j$, as shown in Figure \ref{fig:bottom_2-split}. The horizontal 3D convolution operator $\mathbf{C}_{3D}$ is applied on $\mathbf{F}^\text{T} \boldsymbol{\delta}^j$ to give Figure \ref{fig:bottom_3-convolution}. The weight matrix $\mathbf{W}$ is applied in Figure \ref{fig:bottom_4-weighted_convolution} and the reduction matrix $\mathbf{R}$ in Figure \ref{fig:bottom_5-dirac_output}.\\
+In the first Dirac test, the impulse is located at a low altitude within the fjord, as shown in Figure \ref{fig:bottom_1-dirac_input}. Then, the extension operator $\mathbf{F}^\text{T}$ is applied on $\boldsymbol{\delta}^j$, as shown in Figure \ref{fig:bottom_2-split}. The horizontal 3D convolution operator $\mathbf{C}_\text{3D}$ is applied on $\mathbf{F}^\text{T} \boldsymbol{\delta}^j$ to give Figure \ref{fig:bottom_3-convolution}. The weight matrix $\mathbf{W}$ is applied in Figure \ref{fig:bottom_4-weighted_convolution} and the reduction matrix $\mathbf{R}$ in Figure \ref{fig:bottom_5-dirac_output}.\\
 
 As expected, the resulting increment propagates horizontally following the fjord, but not at higher elevations. In a variational data assimilation system, an observation at the bottom of the fjord would not have any impact on the surrounding hills.
 
@@ -243,19 +318,19 @@ In all the following figures, the red color map goes from 0 (white) to 1 (dark r
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\textwidth]{bottom_3-convolution.jpg}
-\caption{Dirac test: $\mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_3-convolution}
+\caption{Dirac test: $\mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_3-convolution}
 \end{figure}
 
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\textwidth]{bottom_4-weighted_convolution.jpg}
-\caption{Dirac test: $\mathbf{W} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_4-weighted_convolution}
+\caption{Dirac test: $\mathbf{W} \mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_4-weighted_convolution}
 \end{figure}
 
 \begin{figure}[h!]
 \centering
 \includegraphics[width=0.33\textwidth]{bottom_5-dirac_output.jpg}
-\caption{Dirac test: $\mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_5-dirac_output}
+\caption{Dirac test: $\mathbf{F} \mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_5-dirac_output}
 \end{figure}
 
 \begin{figure}[h!]
@@ -273,19 +348,19 @@ In all the following figures, the red color map goes from 0 (white) to 1 (dark r
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\textwidth]{top_3-convolution.jpg}
-\caption{Dirac test: $\mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_3-convolution}
+\caption{Dirac test: $\mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_3-convolution}
 \end{figure}
 
 \begin{figure}[h!]
 \centering
 \includegraphics[width=\textwidth]{top_4-weighted_convolution.jpg}
-\caption{Dirac test: $\mathbf{W} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_4-weighted_convolution}
+\caption{Dirac test: $\mathbf{W} \mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_4-weighted_convolution}
 \end{figure}
 
 \begin{figure}[h!]
 \centering
 \includegraphics[width=0.33\textwidth]{top_5-dirac_output.jpg}
-\caption{Dirac test: $\mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_5-dirac_output}
+\caption{Dirac test: $\mathbf{F} \mathbf{C}_\text{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_5-dirac_output}
 \end{figure}
 
 \begin{figure}[h!]
