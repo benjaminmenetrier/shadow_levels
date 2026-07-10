@@ -19,7 +19,6 @@
 \usepackage{fancybox}
 \usepackage[stable]{footmisc}
 \usepackage[format=plain,labelfont=bf]{caption}
-\usepackage{fancyhdr}
 \usepackage{natbib}
 \usepackage{calc}
 \usepackage{textcomp}
@@ -28,6 +27,7 @@
 \usepackage{tikz}
 \usetikzlibrary{shapes,backgrounds,fit,positioning,arrows,positioning,decorations.pathmorphing,decorations.pathreplacing,backgrounds}
 \usepackage{accents}
+\usepackage{placeins}
 
 \renewcommand*{\familydefault}{\sfdefault}
 
@@ -81,217 +81,277 @@
 
 \maketitle
 \begin{center}
-Copyright \copyright 2024: Meteorologisk Institutt
+Copyright \copyright 2026: Meteorologisk Institutt, Oslo, Norway
 \end{center}
 
 \tableofcontents
 
 \section{Motivation}
-For the convolution of 2D variables in correlation/localization implementations, orography can be very important (e.g. for snow over mountains). However, full 3D convolution is costly for two reasons: coefficients computation and normalization. It would be much more efficient to use existing horizontal convolution implementations (spectral, recursive filters, etc.) with an extra step to take orography into account.
+In a data assimilation system for 2D variables, implementing a correlation/localization function that can take orography into account can be very important (e.g. for snow over mountains). However for a variational system, an orography-aware convolution operator can be costly to build and slow to apply. The goal of this work is to use existing orography-agnostic horizontal convolution implementations that are computationally efficient (spectral, recursive filters, NICAS, etc.) surrounded by a specific "shadow levels" operator to take the orography into account.
 
 \section{Theory}
 
 \subsection{General framework}
-The proposed solution is to surround a 3D horizontal convolution operator with shadow levels extension and reduction operators (mutually adjoint):
+On a horizontal grid of size $n$, we define an orography-agnostic horizontal convolution operator $\mathbf{C}^h \in \mathbb{R}^{n \times n}$. A block-diagonal operator $\mathbf{C}^\text{3D} \in \mathbb{R}^{Kn \times Kn}$ is built from $\mathbf{C}^h$, where $K$ is the number of shadow levels:
 \begin{align}
-\mathbf{C}_{2D} = \mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T}
-\end{align}
-where:
-\begin{itemize}
-\item $\mathbf{C}_{3D}$ is a 3D horizontal convolution operator,
-\item $\mathbf{F}$ is the shadow levels reduction operator,
-\item $\mathbf{F}^\text{T}$ is the shadow levels extension operator,
-\item $\mathbf{C}_{2D}$ is the resulting 2D horizontal convolution operator.
-\end{itemize}
-
-\subsection{Shadow levels operators}
-We define the $K$ shadow levels as vertical levels at constant height ${f_1, ..., f_K}$ in the orography vertical coordinate unit (e.g. meters). For each of the $n$ horizontal grid-points (listed with index $i$) and each shadow level $k$, a weight $w_k(i)$ is computed as:
-\begin{align}
-w_k(i) = \left\{ \begin{array}{cl}
-c\left(\displaystyle \frac{f_k - z(i)}{r_v(i)}\right) & \text{if } f_k \ge z(i) \ \text{ [above surface]}\\
-0 & \text{if } f_k < z(i) \ \text{ [below surface]}
-\end{array} \right.
-\end{align}
-where:
-\begin{itemize}
-\item $c$ is a convolution function (e.g. Gaspari-Cohn 1999),
-\item $z(i)$ is the local orography,
-\item $r_v(i)$ is the local vertical convolution length-scale.
-\end{itemize}
-Weights are rescaled to ensure $\mathbf{C}_{2D}$ normalization:
-\begin{align}
-\overbar{w}_k(i) = \sqrt{\frac{w_k(i)}{\displaystyle \sum_{k'=1}^K w_{k'}(i)}}
-\end{align}
-and these normalized weights are the diagonal elements of weight matrices $\mathbf{W}^1, ..., \mathbf{W}^K$:
-\begin{align}
-\mathbf{W}^k = \left(\begin{array}{ccc}
-\overbar{w}_k(1) & 0 & 0 \\
-0 & \ddots & 0 \\
-0 & 0 & \overbar{w}_k(n)
+\mathbf{C}^\text{3D} = \left( \begin{array}{ccc}
+\mathbf{C}^h & & 0 \\
+ & \ddots &  \\
+0 & & \mathbf{C}^h \\
 \end{array} \right)
 \end{align}
-The reduction operator $\mathbf{F}$ is given by:
+For $1 \le k \le K$, we also define a family of weight fields $\mathbf{w}_k \in \mathbb{R}^n$, which can be used to define diagonal weight matrices $\mathbf{W}_k \in \mathbb{R}^{n \times n}$, with $W_{k,ii} = w_{k,i}$. These matrices are gathered into a general weight matrix $\mathbf{W} \in \mathbb{R}^{n \times Kn}$:
 \begin{align}
-\mathbf{F} = \mathbf{R} \mathbf{W}
+\mathbf{W} = \left( \begin{array}{ccc}
+\mathbf{W}_1 & \dots & \mathbf{W}_K
+\end{array} \right)
 \end{align}
-where $\mathbf{R}$ is a reduction matrix, i.e. a row of identity matrices:
+The orography-aware horizontal convolution operator $\mathbf{C}$ using shadow levels is built as:
 \begin{align}
-\mathbf{R} = \left(\begin{array}{ccc}
-\mathbf{I} & \cdots & \mathbf{I}
-\end{array}\right)
+\label{eq:sl}
+\mathbf{C} & = \mathbf{W} \mathbf{C}^\text{3D} \mathbf{W}^\text{T} \nonumber \\
+& = \sum_{k=1}^K \mathbf{W}_k \mathbf{C}^h \mathbf{W}^\text{T}_k
 \end{align}
-and $\mathbf{W}$ is the diagonal matrix of weight matrices:
+Thus, an element of $\mathbf{C}$ is given by:
 \begin{align}
-\mathbf{W} = \left(\begin{array}{ccc}
-\mathbf{W}^1 & 0 & 0 \\
-0 & \ddots & 0 \\
-0 & 0 & \mathbf{W}^K
-\end{array}\right)
+C_{ij} & = \sum_{k=1}^K w_{k,i} C^h_{ij} w_{k,j} \nonumber \\
+& = C^h_{ij} C^v_{ij} 
 \end{align}
-Consistently, the extension operator is given by:
+where $\mathbf{C}^v \in \mathbb{R}^{n \times n}$ is a vertical weighting matrix given by
 \begin{align}
-\mathbf{F}^\text{T} = \mathbf{W} \mathbf{R}^\text{T}
+C^v_{ij} = \sum_{k=1}^K w_{k,i} w_{k,j}
 \end{align}
-since $\mathbf{W}$ is diagonal.\\
-$  $\\
-If we consider the horizontal field $T(i)$ and the 3D field $\hat{T}(i,k)$:
+If we rewrite $\mathbf{C}$ with a Schur (element-by-element) product, the horizontal and vertical parts are clearly separated:
+\begin{align}
+\mathbf{C} = \mathbf{C}^h \circ \mathbf{C}^v
+\end{align}
+The role of $\mathbf{C}^v$ is to take into account the altitude difference between points $i$ and $j$ and make $\mathbf{C}$ orography-aware. To ensure that $\mathbf{C}$ is normalized (i.e. $C_{ii} = 1$), and assuming that $\mathbf{C}^h$ is normalized (it should be!), we need to make sure that $\mathbf{C}^v$ is also normalized:
+\begin{align}
+C^v_{ii} = \sum_{k=1}^K w_{k,i}^2 = 1
+\end{align}
+
+\subsection{Weights properties}
+The main challenge of this method lies in the definition of the weight fields $\mathbf{w}_k$. We assume that the weight $w_{k,i}$ should only depend on the difference between two quantities:
 \begin{itemize}
-\item the reduction operator $\mathbf{F}$ reduces $\hat{T}(i,k)$ into $T(i)$:
+\item the height $h_k$ of the shadow level $k$, which is assumed to be independent of the location,
+\item the orography $z_i$ at location $i$, where $\mathbf{z} \in \mathbb{R}^n$ is the orography field.
+\end{itemize}
+Thus: $w_{k,i} = \alpha_i \mathcal{W}\left(h_k-z_i\right)$ where:
+\begin{itemize}
+\item $\mathcal{W}$ is a real even function verifying $\mathcal{W}(-x) = \mathcal{W}(x)$.
+\item $\alpha_i$ is a normalization factor given by:
 \begin{align}
-T(i) = \sum_{k=1}^K \overbar{w}_k(i) \ \hat{T}(i,k)
-\end{align}
-\item the extension operator $\mathbf{F}^\text{T}$ extends $T(i)$ into $\hat{T}(i,k)$:
-\begin{align}
-\hat{T}(i,k) = \overbar{w}_k(i) \ T(i)
+\alpha_i = \left[\sum_{k=1}^K \mathcal{W}\left(h_k-z_i\right)^2\right]^{-1}
 \end{align}
 \end{itemize}
-
-\subsection{Compactly supported functions}
-For compactly supported functions (like Gaspari-Cohn 1999), and if shadow levels are too far apart, the orography $z(i)$ can be too far away from the surrounding shadow levels. For example:
-\begin{itemize}
-\item Shadow levels $f_1$ and $f_2$ are located at 0 and 100 m, respectively.
-\item The convolution function $c$ has a compact support of radius 1.
-\item The local orography is $z(i)$ = 45 m.
-\item The local vertical convolution length-scale is $r_v(i)$ = 30 m.
-\end{itemize}
-In this case, the weights are:
-\begin{align*}
-\begin{array}{ccl}
-f_1 < z(i)  & \Rightarrow & w_1(i) = 0 \\
-f_2 \ge z(i) & \Rightarrow & w_2(i) = c\left(\displaystyle \frac{f_2 - z(i)}{r_v(i)}\right) = c\left(\frac{55}{30}\right) = 0
-\end{array}
-\end{align*}
-As a consequence, it is not possible to compute the normalized weights $\overbar{w}$ and to define shadow levels operators. In the practical implementation, an exception should be thrown asking the user either to decrease the vertical distance between shadow levels $f_1$ and $f_2$, or to increase the value of $r_v(i)$.
-
-\section{Illustration}
-
-\subsection{Local orography}
-With its steep orography, the Sognefjord region (western Norway) is well suited for testing the shadow levels method, as shown in Figure \ref{fig:orography}
-
-\subsection{Shadow levels weights}
-The normalized weights at different altitudes are displayed in Figure \ref{fig:weights}, showing a clear link to the remaining number of levels above surface:
-
-\subsection{Dirac test at low altitude}
-To clearly understand how the shadow levels work, we apply the convolution matrix $\mathbf{C}_{2D}$ on a Dirac vector $\boldsymbol{\delta}^j$:
+We introduce $\mathcal{V}$, the autoconvolution of $\mathcal{W}$ with itself:
 \begin{align}
-\delta_i^j =
-\left\{ \begin{array}{ll}
-1 & \text{ if } i = j \\
-0 & \text{ elsewhere}
-\end{array} \right.
+\mathcal{V}(x) = \int_{-\infty}^\infty \mathcal{W}(y) \mathcal{W}(x-y) \mathrm{d}y
 \end{align}
+With the simple variable change $x = z_j-z_i$ and $y = h_k-z_i$, we get:
+\begin{align}
+\mathcal{V}(z_j-z_i) & = \int_{-\infty}^\infty \mathcal{W}(h_k-z_i) \mathcal{W}(z_j-h_k) \mathrm{d}h_k \nonumber \\
+ & = \frac{1}{\alpha_i \alpha_j} \int_{-\infty}^\infty w_{k,i} w_{k,j} \mathrm{d}h_k
+\end{align}
+Thus, the vertical weighting $C^v_{ij}$ is proportional to a discrete approximation of the autoconvolution of $\mathcal{W}$ with itself.\\
 
-In the first Dirac test, the impulse is located at a low altitude within the fjord, as shown in Figure \ref{fig:bottom_1-dirac_input}. Then, the extension operator $\mathbf{F}^\text{T}$ is applied on $\boldsymbol{\delta}^j$, as shown in Figure \ref{fig:bottom_2-split}. The horizontal 3D convolution operator $\mathbf{C}_{3D}$ is applied on $\mathbf{F}^\text{T} \boldsymbol{\delta}^j$ to give Figure \ref{fig:bottom_3-convolution}. The weight matrix $\mathbf{W}$ is applied in Figure \ref{fig:bottom_4-weighted_convolution} and the reduction matrix $\mathbf{R}$ in Figure \ref{fig:bottom_5-dirac_output}.\\
-
-As expected, the resulting increment propagates horizontally following the fjord, but not at higher elevations. In a variational data assimilation system, an observation at the bottom of the fjord would not have any impact on the surrounding hills.
-
-\subsection{Dirac test at high altitude}
-The same test can be conducted with a Dirac impulse on a hill, Figures \ref{fig:top_1-dirac_input}, \ref{fig:top_2-split}, \ref{fig:top_3-convolution}, \ref{fig:top_4-weighted_convolution} and \ref{fig:top_5-dirac_output} show the same sequence. In that case, the increment is confined at high altitude. It propagates on surrounding hills, but not to the bottom of the fjord.
-
-\subsection{Comparison with a full 3D convolution}
-In Figure \ref{fig:small}, we compare the use of shadow levels with the reference of a full 3D convolution (using the BUMP library) at very high horizontal resolution. Both yield very similar results, the shadow levels methods being several orders of magnitude cheaper to run.
-
-\clearpage
-
-\section*{Figures}
-In all the following figures, the red color map goes from 0 (white) to 1 (dark red).
+\subsection{Gaussian weights}
+An obvious choice for $\mathcal{W}$ is a Gaussian function of length-scale $\mathcal{L}_w = \mathcal{L}/2$, which makes $\mathbf{C}^v$ an approximation of a Gaussian kernel with a length-scale $\mathcal{L}$. We assume that the shadow levels are equally spaced and we denote:
+\begin{itemize}
+\item $\displaystyle \Delta z = \max(\mathbf{z}) - \min(\mathbf{z})$ the orography span,
+\item $\displaystyle \Delta h = h_K-h_1$ the shadow levels span,
+\item $\displaystyle \delta h = \frac{\Delta h}{K-1}$ the shadow levels thickness,
+\item $\displaystyle \delta e = \frac{\Delta h - \Delta z}{2}$ the shadow levels extension on each side of the orography bounds.
+\end{itemize}
+Figure \ref{fig:sl_func_gaussian} shows that $\mathbf{C}^v$ is a very good approximation of a Gaussian kernel (panel (a)) if the shadow levels are thin enough: if the shadow levels thickness is too large as shown on panel (b), the vertical weighting becomes irregular. The impact of the shadow level extension $\delta e$ is more limited: the approximation is still rather accurate even if $\delta e = 0$, with a minor difference for the lowest and highest weighting functions, as shown on panel (c). 
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.5\textwidth]{orography.jpg}
-\caption{Orography of the Sognefjord region (m)} \label{fig:orography}
+\includegraphics[width=\textwidth]{sl_func_gaussian.pdf}
+\caption{Shadow levels (dashed grey), theoretical (solid red) and actual (solid black) vertical weighting functions for a vertical orography span $\Delta z$ = 1000 m, for $\delta h/L = 1$ and $\delta e/L = 1$ (a), $\delta h/L = 1.5$ and $\delta e/L = 1$ (b) and $\delta h/L = 1$ and $\delta e/L = 0$ (c).} \label{fig:sl_func_gaussian}
 \end{figure}
+\FloatBarrier
 
-\begin{figure}[h!]
+These conclusions are confirmed by the Mean Absolute Error evaluation of Figure \ref{fig:sl_mae_gaussian}, which shows that to keep a good accuracy:
+\begin{itemize}
+\item a ratio $\delta h/L$ around 0.8 is required,
+\item a ratio $\delta e/L$ around 1 is sufficient.
+\end{itemize}
+The \citet{gaspari_1999} function (denoted GC99 hereafter), which is quasi-Gaussian, can also be used. However, the length-scale reduction factor due to the autoconvolution of $\mathcal{W}$ is not $1/2$ anymore (as for the Gaussian shape), but $\mathcal{L}_w \simeq c_{GC99} \mathcal{L}$ with an empirical factor $c_{GC99} \simeq 0.54$.
+
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{weights.jpg}
-\caption{Normalized weights $\overbar{w}$ (values ranging from 0 to 1)} \label{fig:weights}
+\includegraphics[width=0.45\textwidth]{sl_mae_gaussian.pdf}
+\caption{Mean Absolute Error between the theoretical and actual vertical weighting functions, as functions of the shadow levels thickness ratio $\delta h/ L$ (a) and of the shadow levels extension $\delta e / L$ (b).} \label{fig:sl_mae_gaussian}
 \end{figure}
+\FloatBarrier
 
-\begin{figure}[h!]
+\subsection{Practical illustration}
+
+To illustrate how the shadow levels method works in practice, the operator $\mathbf{C}$ of equation \eqref{eq:sl} is applied to an impulse vector $\boldsymbol{\delta}_i$ ($\delta_{i,i} = 0$ except the $i^\text{th}$ element where $\delta_{i,i} = 1$), and the result at each step is displayed. First, on panel (a), a synthetic orography is defined, with a sea surface on the left side and a mountain range on the right side of the domain. If the orography-agnostic horizontal correlation operator $\mathbf{C}^h$ is applied to $\boldsymbol{\delta}_i$, where the impulse is located on the sea side, panel (b) shows that the correlation will propagate on the moutain slope up to the summit. The shadow levels and the corresponding weights are illustrated on panel (c), they are larger for the shadow levels close to orography surface and decrease rapidly further away. For the same impulse $\boldsymbol{\delta}_i$, panel (d) shows the application of $\mathbf{W}^\textrm{T}$ on $\boldsymbol{\delta}_i$, which splits the impulse vertically according to the weights. Panel (e) then shows the application of $\mathbf{C}^\text{3D}$, which spreads the signal horizontally along each shadow level. The application of $\mathbf{W}$, which sums the signal vertically according to the weights, yields the final result. $\mathbf{C} \boldsymbol{\delta}_i$ is similar to $\mathbf{C}^h \boldsymbol{\delta}_i$ on the left side of the domain (on the sea), but the signal is quickly damped on the mountain slope. Similarly, figure \ref{fig:detail_mountain} shows the same steps for an impulse on the moutain side. Instead of reaching the sea as with the orography-agnostic convolution, the signal is confined at high altitude.
+ 
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=0.33\textwidth]{bottom_1-dirac_input.jpg}
-\caption{Dirac test: $\boldsymbol{\delta}^j$} \label{fig:bottom_1-dirac_input}
+\includegraphics[width=\textwidth]{detail_sea.pdf}
+\caption{Shadow levels method illustration: synthetic orography (a), orography-agnostic convolution $\mathbf{C}^h$ applied on an impulse $\boldsymbol{\delta}_i$ located on the sea side (vertical black line) (b), shadow levels (dotted grey lines) and the corresponding squared weights $w_{k,i}^2$ (c), application of $\mathbf{W}^\textrm{T}$ on $\boldsymbol{\delta}_i$ (d), application of $\mathbf{C}^\text{3D} \mathbf{W}^\textrm{T}$ on $\boldsymbol{\delta}_i$ (e) and application of $\mathbf{W} \mathbf{C}^\text{3D} \mathbf{W}^\textrm{T}$ on $\boldsymbol{\delta}_i$ (f).} \label{fig:detail_sea}
 \end{figure}
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{bottom_2-split.jpg}
-\caption{Dirac test: $\mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_2-split}
+\includegraphics[width=\textwidth]{detail_mountain.pdf}
+\caption{Same as figure \ref{fig:detail_sea} for an impulse $\boldsymbol{\delta}_i$ located on the moutain side.} \label{fig:detail_mountain}
 \end{figure}
+\FloatBarrier
 
-\begin{figure}[h!]
+\section{Reproducing MESAN results with a 2D-Var}
+
+\subsection{The MESAN system}
+The MESAN system \citep{haggmark_2000} is an operational Optimal Interpolation (OI) that can be used for the analysis of 2m temperature (T2m) and relative humidity (RH2m). Its correlation function between two locations $\mathbf{x}_1$ and $\mathbf{x}_2$ is given by:
+\begin{align}
+\mathcal{C}\left(\mathbf{x}_1, \mathbf{x}_2\right) = \mathcal{C}^h\left(d\right) \mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right) \mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) 
+\end{align}
+where:
+\begin{itemize}
+\item the horizontal part $\mathcal{C}^h$ depends on the horizontal distance $d$ between $\mathbf{x}_1$ and $\mathbf{x}_2$:
+\begin{align}
+\mathcal{C}^h\left(d\right) = \frac{1}{2} \left(e^{-\frac{d}{\mathcal{L}}} + \left(1+\frac{2d}{\mathcal{L}}\right) e^{-\frac{2d}{\mathcal{L}}} \right)
+\end{align}
+\item the mask part $\mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right)$ is given by:
+\begin{align}
+\mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right) = 1-\alpha \Delta LSM
+\end{align}
+where $\Delta LSM$ is the Land Sea Mask difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, equal to zero if $LSM\left(\mathbf{x}_1\right) = LSM\left(\mathbf{x}_2\right)$ and one if they differ, and $\alpha$ is a real coefficient that can be adjusted depending on the analyzed variable:
+\begin{align}
+\left\{ \begin{array}{rl}
+\alpha_{T2m} & = 0.4 \\
+\alpha_{RH2m} & = 0.5
+\end{array} \right. \nonumber
+\end{align}
+\item the vertical part $\mathcal{C}^v$ is given by:
+\begin{align}
+\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) = 1-\min\left(0.5,\beta \Delta z\right)
+\end{align}
+where $\Delta z$ is the altitude difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, and $\beta$ is a real coefficient that can be adjusted depending on the analyzed variable:
+\begin{align}
+\left\{ \begin{array}{rl}
+\beta_{T2m} & = 0.002 \\
+\beta_{RH2m} & = 0.001
+\end{array} \right. \nonumber
+\end{align}
+\end{itemize}
+
+\subsection{Equivalent SABER operators}
+The goal of this section is to reproduce the MESAN correlation function with operators implemented in the SABER library (JEDI framework), including the shadow levels method for the vertical part.\\
+$  $\\
+The horizontal part $\mathcal{C}^h\left(d\right)$ of MESAN can be approximated in SABER with a linear combination of GC99 functions, as shown in Figure \ref{fig:corr_hor_fit}. With three GC99 components $\overline{\mathbf{C}}^h_i$ of different length-scales and three corresponding weights $\gamma_i$, $\mathbf{C}^h$ is a satisfying approximation of $\mathcal{C}^h\left(d\right)$:
+\begin{align}
+\mathbf{C}^h = \sum_{i=1}^3 \gamma_i \overline{\mathbf{C}}^h_i
+\end{align}
+Similarly, the vertical part $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$ of MESAN can be approximated in SABER with a linear combination of two GC99 functions, as shown in Figure \ref{fig:corr_ver_fit_t2m}. With two GC99 components $\overline{\mathbf{C}}^v_s$ and $\overline{\mathbf{C}}^v_l$ for small and large length-scales, $\mathbf{C}^v$ is a satisfying approximation of $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$:
+\begin{align}
+\mathbf{C}^v = \frac{1}{2} \left(\overline{\mathbf{C}}^v_s + \overline{\mathbf{C}}^v_l\right)
+\end{align}
+This vertical correlation matrix  is easily defined with the shadow levels method.\\
+$  $\\
+The mask part $\mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right)$ of MESAN can be reproduced in SABER with the "duplicated and weighted" strategy. We define:
+\begin{itemize}
+\item $\mathbf{C} = \mathbf{C}^h \circ \mathbf{C}^v$ the correlation matrix approximating the horizontal and vertical parts of MESAN,
+\item $\mathbf{M}^l \in \mathbb{R}^{n \times n}$ the diagonal matrix with $M^l_{ii} = 1$ over land and $M^l_{ii} = 0$ over sea.
+\item $\mathbf{M}^s \in \mathbb{R}^{n \times n}$ the diagonal matrix with $M^s_{ii} = 1$ over sea and $M^s_{ii} = 0$ over land.
+\end{itemize}
+The final covariance matrix $\widehat{\mathbf{C}}$ is defined in SABER as:
+\begin{align}
+\widehat{\mathbf{C}} & = \left( \begin{array}{cc}
+\mathbf{M}^l & \mathbf{M}^s
+\end{array} \right) \left( \begin{array}{cc}
+\mathbf{C} & \alpha \mathbf{C} \\
+\alpha \mathbf{C} & \mathbf{C}
+\end{array} \right) \left( \begin{array}{c}
+\mathbf{M}^l \\
+\mathbf{M}^s
+\end{array} \right) \nonumber \\
+& = \left( \begin{array}{cc}
+\mathbf{M}^l & \mathbf{M}^s
+\end{array} \right) \mathbf{F} 
+\left( \begin{array}{cc}
+\mathbf{C} & 0 \\
+0 & \mathbf{C}
+\end{array} \right) \mathbf{F}^\textrm{T} \left( \begin{array}{c}
+\mathbf{M}^l \\
+\mathbf{M}^s
+\end{array} \right)
+\end{align}
+where $\mathbf{F} \in \mathbb{R}^{2n \times 2n}$ is given by:
+\begin{align}
+\mathbf{F} = \left( \begin{array}{cc}
+G_{11} \mathbf{I}_n & 0 \\
+G_{21} \mathbf{I}_n & G_{22} \mathbf{I}_n
+\end{array} \right)
+\end{align}
+and $\mathbf{G} \in \mathbb{R}^{2 \times 2}$ is the Cholesky decomposition of the $2 \times 2$ matrix $\left( \begin{array}{cc}
+1 & \alpha \\
+\alpha & 1
+\end{array} \right)$.\\
+
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{bottom_3-convolution.jpg}
-\caption{Dirac test: $\mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_3-convolution}
+\includegraphics[width=0.5\textwidth]{corr_hor_fit.pdf}
+\caption{MESAN horizontal function $\mathcal{C}^h$ (red), and its approximation with a linear combination of GC99 functions with 1 (blue), 2 (green) or 3 (black) components.} \label{fig:corr_hor_fit}
 \end{figure}
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{bottom_4-weighted_convolution.jpg}
-\caption{Dirac test: $\mathbf{W} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_4-weighted_convolution}
+\includegraphics[width=0.5\textwidth]{corr_ver_fit_t2m.pdf}
+\caption{MESAN vertical function $\mathcal{C}^v$ for T2m (red), and its approximation with a linear combination of two GC99 functions (blue).} \label{fig:corr_ver_fit_t2m}
 \end{figure}
+\FloatBarrier
 
-\begin{figure}[h!]
+\subsection{Comparison of correlation functions}
+Figures \ref{fig:corr_correlation_1} and \ref{fig:corr_correlation_2} show that our SABER-based approximation of the MESAN correlation function, although not exactly similar, is rather accurate and reproduce all the expected features: correct horizontal structure, impact of the orography and land/sea discontinuity.
+
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=0.33\textwidth]{bottom_5-dirac_output.jpg}
-\caption{Dirac test: $\mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:bottom_5-dirac_output}
+\includegraphics[width=0.7\textwidth]{corr_correlation_1.pdf}
+\caption{Comparison of the MESAN correlation function (a) and its approximation in SABER (b) for an impulse over land.} \label{fig:corr_correlation_1}
 \end{figure}
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=0.33\textwidth]{top_1-dirac_input.jpg}
-\caption{Dirac test: $\boldsymbol{\delta}^j$} \label{fig:top_1-dirac_input}
+\includegraphics[width=0.7\textwidth]{corr_correlation_2.pdf}
+\caption{Same as Figure  \ref{fig:corr_correlation_1} for an impulse over sea.} \label{fig:corr_correlation_2}
 \end{figure}
+\FloatBarrier
 
-\begin{figure}[h!]
+\subsection{Comparison of analyses}
+Analyses are performed using the same set of T2m and RH2m observations:
+\begin{itemize}
+\item with the CANARI software that implements the MESAN correlation function,
+\item with a 2D-Var based on the JEDI framework, using the OOPS, IODA, UFO and SABER components.
+\end{itemize}
+Figure \ref{fig:canari_maps_t2m} and \ref{fig:canari_maps_rh2m} show that the 2D-Var using SABER is able to reproduce the large-scale spatial structures and the amplitude of the OI analysis correctly. Figure \ref{fig:canari_maps_zoom_t2m} shows that this is also true for the small scale features in the Oslo fjord area, where the orography is important. Interestingly, the 2D-Var produces a continuous analysis compared to the OI, which exhibits some discontinuities even on the sea (e.g. between Denmark and Norway).\\
+$  $\\
+The computational cost of a 2D-Var with a complex correlation function as the one we use here might be higher than an OI, but it is still affordable for 2D analyses that are not very costly compared to 3D analyses.
+
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{top_2-split.jpg}
-\caption{Dirac test: $\mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_2-split}
+\includegraphics[width=\textwidth]{canari_maps_t2m.pdf}
+\caption{Innovation [observation - guess in observation space] for the T2m observations available on the MEPS domain on the 10/03/2025 at 00UTC (a), analysis increments of T2m produced by CANARI (b) and by the 2D-Var (c), in K.} \label{fig:canari_maps_t2m}
 \end{figure}
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{top_3-convolution.jpg}
-\caption{Dirac test: $\mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_3-convolution}
+\includegraphics[width=\textwidth]{canari_maps_rh2m.pdf}
+\caption{Same as Figure \ref{fig:canari_maps_t2m} for RH2m, in \%.} \label{fig:canari_maps_rh2m}
 \end{figure}
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{top_4-weighted_convolution.jpg}
-\caption{Dirac test: $\mathbf{W} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_4-weighted_convolution}
+\includegraphics[width=\textwidth]{canari_maps_zoom_t2m.pdf}
+\caption{Zoom of Figure \ref{fig:canari_maps_t2m} over the Oslo fjord area.} \label{fig:canari_maps_zoom_t2m}
 \end{figure}
 
-\begin{figure}[h!]
-\centering
-\includegraphics[width=0.33\textwidth]{top_5-dirac_output.jpg}
-\caption{Dirac test: $\mathbf{F} \mathbf{C}_{3D} \mathbf{F}^\text{T} \boldsymbol{\delta}^j$} \label{fig:top_5-dirac_output}
-\end{figure}
+\clearpage
 
-\begin{figure}[h!]
-\centering
-\includegraphics[width=\textwidth]{small.jpg}
-\caption{Left: full 3D convolution; right: 2D convolution using shadow levels} \label{fig:small}
-\end{figure}
-
+\bibliographystyle{mybib-en}
+\bibliography{shadow_levels}
 \end{document}
