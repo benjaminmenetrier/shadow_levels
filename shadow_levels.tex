@@ -203,51 +203,113 @@ To illustrate how the shadow levels method works in practice, the operator $\mat
 \end{figure}
 \FloatBarrier
 
-\section{Reproducing MESAN results with a 2D-Var}
+\section{Reproducing GRIDPP results with a 2D-Var}
 
-\subsection{The MESAN system}
-The MESAN system \citep{haggmark_2000} is an operational Optimal Interpolation (OI) that can be used for the analysis of 2m temperature (T2m) and relative humidity (RH2m). Its correlation function between two locations $\mathbf{x}_1$ and $\mathbf{x}_2$ is given by:
+\subsection{The GRIDPP system}
+The GRIDPP system (\url{https://github.com/metno/gridpp}) is an operational Optimal Interpolation (OI) software that can be used for the analysis of 2m temperature (T2m) and relative humidity (RH2m). Its correlation function between two locations $\mathbf{x}_1$ and $\mathbf{x}_2$ is given by:
 \begin{align}
-\mathcal{C}\left(\mathbf{x}_1, \mathbf{x}_2\right) = \mathcal{C}^h\left(d\right) \mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right) \mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) 
+\mathcal{C}\left(\mathbf{x}_1, \mathbf{x}_2\right) = \mathcal{C}^h\left(\mathbf{x}_1, \mathbf{x}_2\right) \mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) 
 \end{align}
 where:
 \begin{itemize}
-\item the horizontal part $\mathcal{C}^h$ depends on the horizontal distance $d$ between $\mathbf{x}_1$ and $\mathbf{x}_2$:
+\item the horizontal part $\mathcal{C}^h$ is given by:
 \begin{align}
-\mathcal{C}^h\left(d\right) = \frac{1}{2} \left(e^{-\frac{d}{\mathcal{L}}} + \left(1+\frac{2d}{\mathcal{L}}\right) e^{-\frac{2d}{\mathcal{L}}} \right)
+\mathcal{C}^h\left(\mathbf{x}_1, \mathbf{x}_2\right) = e^{-\frac{d^2}{2\mathcal{L}_h^2}}
 \end{align}
-\item the mask part $\mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right)$ is given by:
+where $d$ is the horizontal distance between $\mathbf{x}_1$ and $\mathbf{x}_2$ and $\mathcal{L}_h$ is the horizontal length-scale,
+\item the vertical part $\mathcal{C}^v$ is given by:
+\begin{align}
+\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) = e^{-\frac{\Delta z^2}{2\mathcal{L}_v^2}}
+\end{align}
+where $\Delta z$ is the altitude difference between $\mathbf{x}_1$ and $\mathbf{x}_2$ and $\mathcal{L}_v$ is the vertical length-scale.
+\end{itemize}
+
+\subsection{Equivalent SABER operators}
+The horizontal and vertical parts $\mathcal{C}^h$ and $\mathcal{C}^v$ of GRIDPP are Gaussian functions that can be approximated in SABER with GC99 functions, as shown in Figure \ref{fig:corr_barnes}. An empirical factor around 3.53 is applied to the Gaussian function length-scale in order to define the GC99 support radius. The vertical correlation matrix is easily defined with the shadow levels method.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.5\textwidth]{corr_barnes.pdf}
+\caption{Gaussian function of $\mathcal{C}^h$ and $\mathcal{C}^v$ (red), and its approximation with a GC99 function.} \label{fig:corr_barnes}
+\end{figure}
+
+\subsection{Comparison of correlation functions}
+Figures \ref{fig:corr_barnes_1} and \ref{fig:corr_barnes_2} show that our SABER-based approximation of the GRIDPP correlation function matches almost perfectly, with all the expected features: correct horizontal structure and impact of the orography.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.7\textwidth]{corr_barnes_1.pdf}
+\caption{Comparison of the GRIDPP correlation function (a) and its approximation in SABER (b) for an impulse over land.} \label{fig:corr_barnes_1}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.7\textwidth]{corr_barnes_2.pdf}
+\caption{Same as Figure  \ref{fig:corr_barnes_1} for an impulse over sea.} \label{fig:corr_barnes_2}
+\end{figure}
+\FloatBarrier
+
+\subsection{Comparison of analyses}
+Analyses are performed using the same set of T2m and RH2m observations:
+\begin{itemize}
+\item with the GRIDPP software,
+\item with a 2D-Var based on the JEDI framework, using the OOPS, IODA, UFO and SABER components.
+\end{itemize}
+Figure \ref{fig:increment_barnes_t2m} and \ref{fig:increment_barnes_rh2m} show that the 2D-Var using SABER is able to reproduce the large-scale spatial structures and the amplitude of the GRIDPP analysis correctly. Figure \ref{fig:increment_zoom_barnes_t2m} shows that this is also true for the small scale features in the Oslo fjord area, where the orography is important. Interestingly, the 2D-Var produces a continuous analysis compared to the OI, which exhibits some discontinuities on the sea (e.g. between Denmark and Norway).\\
+$  $\\
+The computational cost of a 2D-Var with a complex correlation function as the one we use here might be higher than an OI, but it is still affordable for 2D analyses that are not very costly compared to 3D analyses.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\textwidth]{increment_barnes_t2m.pdf}
+\caption{Innovation [observation - guess in observation space] for the T2m observations available on the MEPS domain on the 10/03/2025 at 00UTC (a), analysis increments of T2m produced by GRIDPP (b) and by the 2D-Var (c), in K.} \label{fig:increment_barnes_t2m}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\textwidth]{increment_barnes_rh2m.pdf}
+\caption{Same as Figure \ref{fig:increment_barnes_t2m} for RH2m, in \%.} \label{fig:increment_barnes_rh2m}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\textwidth]{increment_zoom_barnes_t2m.pdf}
+\caption{Zoom of Figure \ref{fig:increment_barnes_t2m} over the Oslo fjord area.} \label{fig:increment_zoom_barnes_t2m}
+\end{figure}
+\FloatBarrier
+
+\section{Reproducing MESAN results with a 2D-Var}
+
+\subsection{The MESAN system}
+The MESAN system \citep{haggmark_2000} is an operational Optimal Interpolation (OI) software that can be used for the analysis of 2m temperature (T2m) and relative humidity (RH2m). Its correlation function between two locations $\mathbf{x}_1$ and $\mathbf{x}_2$ is given by:
+\begin{align}
+\mathcal{C}\left(\mathbf{x}_1, \mathbf{x}_2\right) = \mathcal{C}^h\left(\mathbf{x}_1, \mathbf{x}_2\right) \mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)
+\end{align}
+where:
+\begin{itemize}
+\item the horizontal part $\mathcal{C}^h$ is given by:
+\begin{align}
+\mathcal{C}^h\left(\mathbf{x}_1, \mathbf{x}_2\right) = \frac{1}{2} \left(e^{-\frac{d}{\mathcal{L}_h}} + \left(1+\frac{2d}{\mathcal{L}_h}\right) e^{-\frac{2d}{\mathcal{L}_h}} \right)
+\end{align}
+where $d$ is the horizontal distance between $\mathbf{x}_1$ and $\mathbf{x}_2$ and $\mathcal{L}_h$ is the horizontal length-scale,
+\item the mask part $\mathcal{C}^m$ is given by:
 \begin{align}
 \mathcal{C}^m\left(\mathbf{x}_1, \mathbf{x}_2\right) = 1-\alpha \Delta LSM
 \end{align}
-where $\Delta LSM$ is the Land Sea Mask difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, equal to zero if $LSM\left(\mathbf{x}_1\right) = LSM\left(\mathbf{x}_2\right)$ and one if they differ, and $\alpha$ is a real coefficient that can be adjusted depending on the analyzed variable:
-\begin{align}
-\left\{ \begin{array}{rl}
-\alpha_{T2m} & = 0.4 \\
-\alpha_{RH2m} & = 0.5
-\end{array} \right. \nonumber
-\end{align}
+where $\Delta LSM$ is the Land Sea Mask difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, equal to zero if $LSM\left(\mathbf{x}_1\right) = LSM\left(\mathbf{x}_2\right)$ and one if they differ, and $\alpha$ is a real coefficient,
 \item the vertical part $\mathcal{C}^v$ is given by:
 \begin{align}
 \mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right) = 1-\min\left(0.5,\beta \Delta z\right)
 \end{align}
-where $\Delta z$ is the altitude difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, and $\beta$ is a real coefficient that can be adjusted depending on the analyzed variable:
-\begin{align}
-\left\{ \begin{array}{rl}
-\beta_{T2m} & = 0.002 \\
-\beta_{RH2m} & = 0.001
-\end{array} \right. \nonumber
-\end{align}
+where $\Delta z$ is the altitude difference between $\mathbf{x}_1$ and $\mathbf{x}_2$, and $\beta$ is the inverse vertical length-scale.
 \end{itemize}
 
 \subsection{Equivalent SABER operators}
-The goal of this section is to reproduce the MESAN correlation function with operators implemented in the SABER library (JEDI framework), including the shadow levels method for the vertical part.\\
-$  $\\
-The horizontal part $\mathcal{C}^h\left(d\right)$ of MESAN can be approximated in SABER with a linear combination of GC99 functions, as shown in Figure \ref{fig:corr_hor_fit}. With three GC99 components $\overline{\mathbf{C}}^h_i$ of different length-scales and three corresponding weights $\gamma_i$, $\mathbf{C}^h$ is a satisfying approximation of $\mathcal{C}^h\left(d\right)$:
+The horizontal part $\mathcal{C}^h$ of MESAN can be approximated in SABER with a linear combination of GC99 functions, as shown in Figure \ref{fig:corr_mesan_hor}. With three GC99 components $\overline{\mathbf{C}}^h_i$ of different length-scales and three corresponding weights $\gamma_i$, $\mathbf{C}^h$ is a satisfying approximation of $\mathcal{C}^h$:
 \begin{align}
 \mathbf{C}^h = \sum_{i=1}^3 \gamma_i \overline{\mathbf{C}}^h_i
 \end{align}
-Similarly, the vertical part $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$ of MESAN can be approximated in SABER with a linear combination of two GC99 functions, as shown in Figure \ref{fig:corr_ver_fit_t2m}. With two GC99 components $\overline{\mathbf{C}}^v_s$ and $\overline{\mathbf{C}}^v_l$ for small and large length-scales, $\mathbf{C}^v$ is a satisfying approximation of $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$:
+Similarly, the vertical part $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$ of MESAN can be approximated in SABER with a linear combination of two GC99 functions, as shown in Figure \ref{fig:corr_mesan_ver}. With two GC99 components $\overline{\mathbf{C}}^v_s$ and $\overline{\mathbf{C}}^v_l$ for small and large length-scales, $\mathbf{C}^v$ is a satisfying approximation of $\mathcal{C}^v\left(\mathbf{x}_1, \mathbf{x}_2\right)$:
 \begin{align}
 \mathbf{C}^v = \frac{1}{2} \left(\overline{\mathbf{C}}^v_s + \overline{\mathbf{C}}^v_l\right)
 \end{align}
@@ -295,30 +357,30 @@ and $\mathbf{G} \in \mathbb{R}^{2 \times 2}$ is the Cholesky decomposition of th
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.5\textwidth]{corr_hor_fit.pdf}
-\caption{MESAN horizontal function $\mathcal{C}^h$ (red), and its approximation with a linear combination of GC99 functions with 1 (blue), 2 (green) or 3 (black) components.} \label{fig:corr_hor_fit}
+\includegraphics[width=0.5\textwidth]{corr_mesan_hor.pdf}
+\caption{MESAN horizontal function $\mathcal{C}^h$ (red), and its approximation with a linear combination of GC99 functions with 1 (blue), 2 (green) or 3 (black) components.} \label{fig:corr_mesan_hor}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.5\textwidth]{corr_ver_fit_t2m.pdf}
-\caption{MESAN vertical function $\mathcal{C}^v$ for T2m (red), and its approximation with a linear combination of two GC99 functions (blue).} \label{fig:corr_ver_fit_t2m}
+\includegraphics[width=0.5\textwidth]{corr_mesan_ver.pdf}
+\caption{MESAN vertical function $\mathcal{C}^v$ for T2m (red), and its approximation with a linear combination of two GC99 functions (blue).} \label{fig:corr_mesan_ver}
 \end{figure}
 \FloatBarrier
 
 \subsection{Comparison of correlation functions}
-Figures \ref{fig:corr_correlation_1} and \ref{fig:corr_correlation_2} show that our SABER-based approximation of the MESAN correlation function, although not exactly similar, is rather accurate and reproduce all the expected features: correct horizontal structure, impact of the orography and land/sea discontinuity.
+Figures \ref{fig:corr_mesan_1} and \ref{fig:corr_mesan_2} show that our SABER-based approximation of the MESAN correlation function, although not exactly similar, is rather accurate and reproduce all the expected features: correct horizontal structure, impact of the orography and land/sea discontinuity.
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.7\textwidth]{corr_correlation_1.pdf}
-\caption{Comparison of the MESAN correlation function (a) and its approximation in SABER (b) for an impulse over land.} \label{fig:corr_correlation_1}
+\includegraphics[width=0.7\textwidth]{corr_mesan_1.pdf}
+\caption{Comparison of the MESAN correlation function (a) and its approximation in SABER (b) for an impulse over land.} \label{fig:corr_mesan_1}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.7\textwidth]{corr_correlation_2.pdf}
-\caption{Same as Figure  \ref{fig:corr_correlation_1} for an impulse over sea.} \label{fig:corr_correlation_2}
+\includegraphics[width=0.7\textwidth]{corr_mesan_2.pdf}
+\caption{Same as Figure  \ref{fig:corr_mesan_1} for an impulse over sea.} \label{fig:corr_mesan_2}
 \end{figure}
 \FloatBarrier
 
@@ -328,26 +390,26 @@ Analyses are performed using the same set of T2m and RH2m observations:
 \item with the CANARI software that implements the MESAN correlation function,
 \item with a 2D-Var based on the JEDI framework, using the OOPS, IODA, UFO and SABER components.
 \end{itemize}
-Figure \ref{fig:canari_maps_t2m} and \ref{fig:canari_maps_rh2m} show that the 2D-Var using SABER is able to reproduce the large-scale spatial structures and the amplitude of the OI analysis correctly. Figure \ref{fig:canari_maps_zoom_t2m} shows that this is also true for the small scale features in the Oslo fjord area, where the orography is important. Interestingly, the 2D-Var produces a continuous analysis compared to the OI, which exhibits some discontinuities even on the sea (e.g. between Denmark and Norway).\\
+Figure \ref{fig:increment_mesan_t2m} and \ref{fig:increment_mesan_rh2m} show that the 2D-Var using SABER is able to reproduce the large-scale spatial structures and the amplitude of the OI analysis correctly. Figure \ref{fig:increment_zoom_mesan_t2m} shows that this is also true for the small scale features in the Oslo fjord area, where the orography is important. Interestingly, the 2D-Var produces a continuous analysis compared to the OI, which exhibits some discontinuities even on the sea (e.g. between Denmark and Norway).\\
 $  $\\
 The computational cost of a 2D-Var with a complex correlation function as the one we use here might be higher than an OI, but it is still affordable for 2D analyses that are not very costly compared to 3D analyses.
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{canari_maps_t2m.pdf}
-\caption{Innovation [observation - guess in observation space] for the T2m observations available on the MEPS domain on the 10/03/2025 at 00UTC (a), analysis increments of T2m produced by CANARI (b) and by the 2D-Var (c), in K.} \label{fig:canari_maps_t2m}
+\includegraphics[width=\textwidth]{increment_mesan_t2m.pdf}
+\caption{Innovation [observation - guess in observation space] for the T2m observations available on the MEPS domain on the 10/03/2025 at 00UTC (a), analysis increments of T2m produced by CANARI (b) and by the 2D-Var (c), in K.} \label{fig:increment_mesan_t2m}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{canari_maps_rh2m.pdf}
-\caption{Same as Figure \ref{fig:canari_maps_t2m} for RH2m, in \%.} \label{fig:canari_maps_rh2m}
+\includegraphics[width=\textwidth]{increment_mesan_rh2m.pdf}
+\caption{Same as Figure \ref{fig:increment_mesan_t2m} for RH2m, in \%.} \label{fig:increment_mesan_rh2m}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=\textwidth]{canari_maps_zoom_t2m.pdf}
-\caption{Zoom of Figure \ref{fig:canari_maps_t2m} over the Oslo fjord area.} \label{fig:canari_maps_zoom_t2m}
+\includegraphics[width=\textwidth]{increment_zoom_mesan_t2m.pdf}
+\caption{Zoom of Figure \ref{fig:increment_mesan_t2m} over the Oslo fjord area.} \label{fig:increment_zoom_mesan_t2m}
 \end{figure}
 
 \clearpage
